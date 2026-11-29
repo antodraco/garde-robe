@@ -409,7 +409,7 @@ function askWorn(tenue) {
     let layer, done = false;
     const finish = (v) => { if (done) return; done = true; resolve(v); layer.close(); };
     const items = byId();
-    const names = tenue.itemIds.map(id => items[id]?.nom).filter(Boolean);
+    const pieces = tenue.itemIds.map(id => items[id]).filter(Boolean);
     const ta = h('textarea', { rows: 3, placeholder: 'Ex. même pull, mais la chemise oxford bleu ciel à la place de la blanche' });
     const other = h('div', { class: 'worn-other', hidden: true },
       h('label', { class: 'field' }, h('span', {}, 'Qu’as-tu porté à la place ?'), ta),
@@ -420,7 +420,9 @@ function askWorn(tenue) {
       } }));
     const body = h('div', { class: 'worn-ask' },
       h('p', {}, h('strong', {}, cleanAI(tenue.titre || 'Tenue')), h('br'), h('span', { class: 'muted small' }, dateRange(tenue.dates))),
-      names.length ? h('p', { class: 'small' }, names.join(' · ')) : null,
+      // Vignettes des pièces : toucher une photo l'agrandit (défilement des photos), sans répondre à la question.
+      pieces.length ? h('div', { class: 'worn-pieces' }, pieces.map(it =>
+        h('div', { class: 'worn-piece' }, zoomThumb(it, 'small'), h('span', {}, it.nom)))) : null,
       h('div', { class: 'worn-choices' },
         button('Oui', { ic: 'check_circle', onclick: () => finish({ v: 'oui' }) }),
         button('Non', { kind: 'tonal', ic: 'cancel', onclick: () => finish({ v: 'non' }) }),
