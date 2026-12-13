@@ -334,7 +334,7 @@ export function wardrobeContext({ profile, items, weeks = [], today }) {
   const byId = Object.fromEntries(items.map(i => [i.id, i]));
   const name = (id) => byId[id]?.nom || id;
   const recent = weeks.filter(w => w.weekStart <= today).sort((a, b) => b.weekStart.localeCompare(a.weekStart)).slice(0, 4)
-    .flatMap(w => (w.tenues || []).map(t => `${t.dates[0]} → ${t.dates[t.dates.length - 1]}${t.porte ? ' (portée)' : ''} : ${t.itemIds.map(name).join(', ')}`));
+    .flatMap(w => (w.tenues || []).map(t => `${t.dates[0]} → ${t.dates[t.dates.length - 1]}${t.porte ? ' (portée)' : t.porteReponse === 'non' ? ' (proposée, pas portée)' : t.porteReponse === 'autre' ? ` (pas suivie telle quelle${t.porteIds ? ` ; pas portées : ${t.itemIds.filter(id => !t.porteIds.includes(id)).map(name).join(', ') || 'aucune'}` : ''}${t.porteAutre ? ` ; à la place : « ${t.porteAutre} »` : ''})` : ' (proposée)'} : ${t.itemIds.map(name).join(', ')}`));
   const monday = (iso) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
   const thisWeek = monday(today);
   const planned = weeks.filter(w => w.weekStart >= thisWeek).sort((a, b) => a.weekStart.localeCompare(b.weekStart)).slice(0, 2)

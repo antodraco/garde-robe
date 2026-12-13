@@ -381,7 +381,7 @@ async function historyBefore(weekStart) {
     label: `${x.key === 'WE' ? 'week-end' : 'semaine'} du ${x.dates[0]}`,
     itemIds: x.itemIds || [],
     status: x.porteReponse === 'non' ? 'non' : x.porteReponse === 'autre' ? 'autre' : (x.porte || x.porteReponse === 'oui') ? 'oui' : 'inconnu',
-    note: x.porteReponse === 'autre' ? x.porteAutre || '' : '',
+    note: x.porteReponse === 'autre' ? [x.porteIds ? `pièces non portées : ${x.itemIds.filter(id => !x.porteIds.includes(id)).join(', ') || 'aucune'}` : '', x.porteAutre || ''].filter(Boolean).join(' ; ') : '',
     lastWeek: w.weekStart >= prev,
   }))).filter(x => x.itemIds.length || x.note).slice(-12);
 }
@@ -403,7 +403,14 @@ async function askWornBefore(weekStart) {
     const answer = await askWorn(tenue);
     if (!answer) continue;   // fermé sans répondre : on redemandera la prochaine fois
     if (answer.v === 'oui') { tenue.porte = true; delete tenue.porteReponse; await setWear(tenue.itemIds, tenue.dates, true); }
-    else { tenue.porteReponse = answer.v; if (answer.v === 'autre') tenue.porteAutre = answer.text; }
+    else {
+      tenue.porteReponse = answer.v;
+      if (answer.v === 'autre') {
+        tenue.porteAutre = answer.text;
+        tenue.porteIds = answer.worn || [];
+        await setWear(tenue.porteIds, tenue.dates, true);   // les pièces gardées comptent comme portées
+      }
+    }
     await saveWeek(week);
   }
 }
@@ -414,13 +421,20 @@ function askWorn(tenue) {
     const finish = (v) => { if (done) return; done = true; resolve(v); layer.close(); };
     const items = byId();
     const pieces = tenue.itemIds.map(id => items[id]).filter(Boolean);
-    const ta = h('textarea', { rows: 3, placeholder: 'Ex. même pull, mais la chemise oxford bleu ciel à la place de la blanche' });
+    const ta = h('textarea', { rows: 3, placeholder: 'Ex. la chemise oxford bleu ciel à la place de la blanche' });
+    // Pièces de la tenue, toutes cochées : il décoche ce qu'il n'a pas porté (le reste compte comme porté).
+    const checks = pieces.map(it => ({ id: it.id, box: h('input', { type: 'checkbox', checked: true }) }));
     const other = h('div', { class: 'worn-other', hidden: true },
-      h('label', { class: 'field' }, h('span', {}, 'Qu’as-tu porté à la place ?'), ta),
+      pieces.length ? h('p', { class: 'small' }, 'Décoche ce que tu n’as pas porté :') : null,
+      pieces.length ? h('div', { class: 'worn-checks' }, checks.map(c =>
+        h('label', { class: 'switch-row' }, c.box, h('span', {}, items[c.id].nom)))) : null,
+      h('label', { class: 'field' }, h('span', {}, 'Qu’as-tu porté à la place ? (facultatif)'), ta),
       button('Valider', { ic: 'check', cls: 'wide', onclick: () => {
         const text = ta.value.trim();
-        if (!text) { ta.focus(); return; }
-        finish({ v: 'autre', text });
+        const worn = checks.filter(c => c.box.checked).map(c => c.id);
+        if (!text && worn.length === pieces.length) { finish({ v: 'oui' }); return; }
+        if (!text && !worn.length) { finish({ v: 'non' }); return; }
+        finish({ v: 'autre', text, worn });
       } }));
     const body = h('div', { class: 'worn-ask' },
       h('p', {}, h('strong', {}, cleanAI(tenue.titre || 'Tenue')), h('br'), h('span', { class: 'muted small' }, dateRange(tenue.dates))),
@@ -522,7 +536,8 @@ async function setWear(ids, dates, on) {
 
 async function toggleWorn(week, tenue) {
   tenue.porte = !tenue.porte;
-  delete tenue.porteReponse; delete tenue.porteAutre;
+  if (tenue.porteIds?.length) await setWear(tenue.porteIds, tenue.dates, false);
+  delete tenue.porteReponse; delete tenue.porteAutre; delete tenue.porteIds;
   await setWear(tenue.itemIds, tenue.dates, tenue.porte);
   await saveWeek(week);
   rerender();
