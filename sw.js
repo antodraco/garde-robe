@@ -1,6 +1,6 @@
 // Service worker : l'appli fonctionne hors ligne (sauf IA, météo et Drive, qui demandent Internet)
 // et reçoit les images partagées depuis d'autres applis (captures Vinted, photos).
-const VERSION = 'garde-robe-v27';
+const VERSION = 'garde-robe-v28';
 const INBOX = 'inbox';
 const SHELL = [
   './', './index.html', './styles.css', './manifest.webmanifest',
@@ -52,7 +52,8 @@ self.addEventListener('fetch', (e) => {
   }
   // Fichiers de l'appli : réseau d'abord (mises à jour), cache si hors ligne.
   if (url.origin === self.location.origin) {
-    e.respondWith(fetch(e.request).then(r => {
+    // no-cache : GitHub Pages met max-age=600, on revalide pour avoir la nouvelle version tout de suite.
+    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
       if (r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
       return r;
     }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('./index.html'))));

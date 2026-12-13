@@ -1680,7 +1680,10 @@ function renderProfil() {
       button('Restaurer un fichier', { kind: 'outlined', ic: 'upload', onclick: () => importIn.click() }), importIn,
       button('Importer un profil ou un tri', { kind: 'outlined', ic: 'person_add', onclick: () => profIn.click() }), profIn),
     button('Tout effacer', { kind: 'text', ic: 'delete_forever', cls: 'danger-text', onclick: wipeAll })));
-  v.append(h('p', { class: 'muted small center' }, 'Garde-robe · v1.2'));
+  const ver = h('p', { class: 'muted small center' }, 'Garde-robe');
+  v.append(ver);
+  // Version réellement installée (nom du cache du service worker), pour vérifier qu'une mise à jour est arrivée.
+  if (self.caches) caches.keys().then(keys => { const k = keys.find(x => /^garde-robe-v\d+$/.test(x)); if (k) ver.textContent = 'Garde-robe · version ' + k.split('-v')[1]; }).catch(() => {});
 }
 
 /* ------------------------------------------- Sauvegarde (fichier et Google Drive) */
