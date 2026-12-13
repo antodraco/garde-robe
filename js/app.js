@@ -374,12 +374,16 @@ function calendarUrl(tenue) {
 
 async function historyBefore(weekStart) {
   const weeks = (await db.all('weeks')).filter(w => w.weekStart < weekStart).sort((a, b) => a.weekStart.localeCompare(b.weekStart));
-  // Une tenue « non portée » ne compte pas dans la rotation ; « autre » transmet ce qu'il a vraiment porté.
+  // Toutes les propositions passées sont transmises, même non suivies : sinon l'IA les repropose telles quelles.
+  // « autre » transmet aussi ce qu'il a vraiment porté ; lastWeek marque la semaine juste avant (hauts à ne pas reprendre).
+  const prev = addDays(weekStart, -7);
   return weeks.flatMap(w => (w.tenues || []).map(x => ({
     label: `${x.key === 'WE' ? 'week-end' : 'semaine'} du ${x.dates[0]}`,
-    itemIds: x.porteReponse === 'non' || x.porteReponse === 'autre' ? [] : x.itemIds,
+    itemIds: x.itemIds || [],
+    status: x.porteReponse === 'non' ? 'non' : x.porteReponse === 'autre' ? 'autre' : (x.porte || x.porteReponse === 'oui') ? 'oui' : 'inconnu',
     note: x.porteReponse === 'autre' ? x.porteAutre || '' : '',
-  }))).filter(x => x.itemIds?.length || x.note).slice(-12);
+    lastWeek: w.weekStart >= prev,
+  }))).filter(x => x.itemIds.length || x.note).slice(-12);
 }
 
 // Avant de composer une nouvelle semaine : demander si les tenues passées (non encore renseignées) ont été portées.

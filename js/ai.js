@@ -237,7 +237,17 @@ export async function generateOutfits({ settings, profile, items, slots, weather
   const slotText = slots.map(s =>
     `${s.key} : ${s.label} (${s.dates.length} jour${s.dates.length > 1 ? 's' : ''}${s.key === 'WE' ? ', à la maison' : ''})\n` +
     s.dates.map(d => `   - ${d} (${dayName(d)}) : ${weatherLine(weather?.[d])}`).join('\n')).join('\n');
-  const hist = (history || []).slice(-12).map(h => h.itemIds?.length ? `${h.label} : ${h.itemIds.join(', ')}` : `${h.label} : tenue proposée non suivie ; il a porté à la place (selon lui) : « ${h.note} »`).join('\n') || '(aucun)';
+  const STATUS = { oui: 'portée', non: 'proposée mais PAS portée', autre: 'proposée mais pas suivie', inconnu: 'proposée' };
+  const hist = (history || []).slice(-12).map(h => `${h.label} (${STATUS[h.status] || 'proposée'}) : ${(h.itemIds || []).join(', ') || '—'}` +
+    (h.note ? ` ; il a porté à la place (selon lui) : « ${h.note} »` : '')).join('\n') || '(aucun)';
+  // Hauts et mailles proposés la semaine précédente : à ne pas reprendre (sauf modification demandée).
+  const avoid = instruction ? [] : [...new Set((history || []).filter(h => h.lastWeek).flatMap(h => h.itemIds || []))]
+    .filter(id => byId[id] && ['haut', 'maille'].includes(groupOf(byId[id].categorie)));
+  const lastBas = [...new Set((history || []).filter(h => h.lastWeek).flatMap(h => h.itemIds || []).filter(id => byId[id] && groupOf(byId[id].categorie) === 'bas'))];
+  if (!instruction) rules.splice(6, 1,
+    'Varie d’une semaine à l’autre : l’historique contient TOUTES les tenues proposées les semaines précédentes, portées ou non. Ne repropose ni ces combinaisons ni leurs hauts et mailles récents ; fais tourner les pièces peu portées ou jamais portées. '
+    + (avoid.length ? `Interdit cette semaine (proposé la semaine dernière) : ${avoid.map(id => `${id} (${byId[id].nom})`).join(', ')}. ` : '')
+    + (lastBas.length ? `Pour le bas, préfère un autre que ${lastBas.map(id => `${id} (${byId[id].nom})`).join(', ')} s’il en existe un adapté à la saison et à la formalité.` : ''));
   const fixedText = (fixed || []).map(f => `${f.key} (${f.label}) : ${f.itemIds.join(', ')}`).join('\n');
   const text =
 `PROFIL ET GOÛTS
@@ -267,10 +277,10 @@ Renvoie exactement une tenue pour chacune de ces clés : ${keys.join(', ')}.`;
 
   let res = await run();
   const days = Object.fromEntries(slots.map(s => [s.key, s.dates.length]));
-  let problems = validateOutfits(res, keys, byId, available, days);
+  let problems = validateOutfits(res, keys, byId, available, days, avoid);
   if (problems.length) {
     res = await run(`\n\nATTENTION, ta proposition précédente avait ces erreurs, corrige-les :\n- ${problems.join('\n- ')}`);
-    problems = validateOutfits(res, keys, byId, available, days);
+    problems = validateOutfits(res, keys, byId, available, days, avoid);
   }
   const tenues = slots.map(s => {
     const t = res.find(x => x.cle === s.key);
@@ -283,7 +293,7 @@ Renvoie exactement une tenue pour chacune de ces clés : ${keys.join(', ')}.`;
   return { tenues, problems };
 }
 
-export function validateOutfits(list, keys, byId, available, days = {}) {
+export function validateOutfits(list, keys, byId, available, days = {}, avoid = []) {
   const problems = [];
   const nTops = Object.values(byId).filter(i => groupOf(i.categorie) === 'haut').length;
   for (const key of keys) {
@@ -303,6 +313,8 @@ export function validateOutfits(list, keys, byId, available, days = {}) {
     if ((groups.dessus || 0) > 2) problems.push(`${key} : 2 pièces de dessus au maximum`);
     const accCats = ids.filter(id => byId[id] && groupOf(byId[id].categorie) === 'accessoire').map(id => byId[id].categorie);
     if (new Set(accCats).size !== accCats.length) problems.push(`${key} : deux accessoires du même type`);
+    const repeated = ids.filter(id => avoid.includes(id));
+    if (repeated.length) problems.push(`${key} : ${repeated.map(id => `${id} (${byId[id]?.nom || id})`).join(', ')} déjà proposé la semaine dernière, choisis un autre haut ou une autre maille`);
   }
   // Les tenues de semaine ne doivent pas avoir le même haut.
   const weekTops = list.filter(t => t.cle !== 'WE').map(t => (t.itemIds || []).filter(id => byId[id] && groupOf(byId[id].categorie) === 'haut'));
