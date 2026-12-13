@@ -467,14 +467,20 @@ async function runGeneration(week, keys, { instruction } = {}) {
     const slots = allSlots.filter(s => keys.includes(s.key));
     const fixed = week.tenues.filter(x => !keys.includes(x.key) && allSlots.some(s => s.key === x.key) && x.itemIds?.length)
       .map(x => ({ key: x.key, label: slotLabel(x), itemIds: x.itemIds }));
+    // « Autre tenue » : les propositions déjà refusées cette semaine (jusqu'à 3 par période) sont à ne pas reproposer.
+    const rejected = instruction ? [] : week.tenues.filter(x => keys.includes(x.key) && slots.some(s => s.key === x.key && s.dates.join() === x.dates.join()) && x.itemIds?.length && !x.porte)
+      .map(x => x.itemIds).concat((week.rejected || []).filter(r => keys.includes(r.key)).map(r => r.itemIds)).slice(0, 6);
     const { tenues, problems } = await generateOutfits({
-      settings: state.settings, profile: state.profile, items: state.items, slots, weather,
+      settings: state.settings, profile: state.profile, items: state.items, slots, weather, rejected,
       history: await historyBefore(week.weekStart), fixed, weekNote: week.note,
       instruction, current: instruction ? week.tenues.filter(x => keys.includes(x.key)).map(x => ({ key: x.key, itemIds: x.itemIds })) : undefined,
     });
     if (!tenues.length) throw new AIError('Aucune tenue reçue. Réessaie.');
     for (const nt of tenues) {
       const old = week.tenues.find(x => x.key === nt.key);
+      if (!instruction && old?.itemIds?.length && !old.porte && old.dates.join() === nt.dates.join()) {
+        week.rejected = [{ key: old.key, itemIds: old.itemIds }, ...(week.rejected || [])].slice(0, 6);
+      }
       if (old?.porte) await setWear(old.itemIds, old.dates, false);
       week.tenues = week.tenues.filter(x => x.key !== nt.key).concat(nt);
     }

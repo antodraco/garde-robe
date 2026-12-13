@@ -215,7 +215,7 @@ const OUTFITS_SCHEMA = OBJ({
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 export const dayName = (iso) => JOURS[new Date(iso + 'T12:00:00').getDay()];
 
-export async function generateOutfits({ settings, profile, items, slots, weather, history, fixed, weekNote, current, instruction }) {
+export async function generateOutfits({ settings, profile, items, slots, weather, history, fixed, weekNote, current, instruction, rejected = [] }) {
   const wardrobe = items.filter(i => i.statut === 'garde');
   const available = new Set(wardrobe.map(i => groupOf(i.categorie)));
   const byId = Object.fromEntries(wardrobe.map(i => [i.id, i]));
@@ -241,12 +241,15 @@ export async function generateOutfits({ settings, profile, items, slots, weather
   const hist = (history || []).slice(-12).map(h => `${h.label} (${STATUS[h.status] || 'proposée'}) : ${(h.itemIds || []).join(', ') || '—'}` +
     (h.note ? ` ; il a porté à la place (selon lui) : « ${h.note} »` : '')).join('\n') || '(aucun)';
   // Hauts et mailles proposés la semaine précédente : à ne pas reprendre (sauf modification demandée).
-  const avoid = instruction ? [] : [...new Set((history || []).filter(h => h.lastWeek).flatMap(h => h.itemIds || []))]
+  // Hauts et mailles à ne pas reprendre : ceux de la semaine dernière et ceux des propositions refusées (« Autre tenue »).
+  const avoid = instruction ? [] : [...new Set([...(history || []).filter(h => h.lastWeek).flatMap(h => h.itemIds || []), ...rejected.flat()])]
     .filter(id => byId[id] && ['haut', 'maille'].includes(groupOf(byId[id].categorie)));
+  const rejectedText = rejected.length ? rejected.map((ids, i) => `${i + 1}. ${ids.filter(id => byId[id]).map(id => `${id} (${byId[id].nom})`).join(', ')}`).join('\n') : '';
   const lastBas = [...new Set((history || []).filter(h => h.lastWeek).flatMap(h => h.itemIds || []).filter(id => byId[id] && groupOf(byId[id].categorie) === 'bas'))];
   if (!instruction) rules.splice(6, 1,
     'Varie d’une semaine à l’autre : l’historique contient TOUTES les tenues proposées les semaines précédentes, portées ou non. Ne repropose ni ces combinaisons ni leurs hauts et mailles récents ; fais tourner les pièces peu portées ou jamais portées. '
-    + (avoid.length ? `Interdit cette semaine (proposé la semaine dernière) : ${avoid.map(id => `${id} (${byId[id].nom})`).join(', ')}. ` : '')
+    + (avoid.length ? `Interdit cette fois (proposé la semaine dernière ou déjà refusé) : ${avoid.map(id => `${id} (${byId[id].nom})`).join(', ')}. ` : '')
+    + (rejected.length ? 'L’utilisateur a demandé une AUTRE tenue : la nouvelle doit être nettement différente des propositions refusées (autre maille, autres hauts, et si possible autre bas ou autre accessoire). ' : '')
     + (lastBas.length ? `Pour le bas, préfère un autre que ${lastBas.map(id => `${id} (${byId[id].nom})`).join(', ')} s’il en existe un adapté à la saison et à la formalité.` : ''));
   const fixedText = (fixed || []).map(f => `${f.key} (${f.label}) : ${f.itemIds.join(', ')}`).join('\n');
   const text =
@@ -260,7 +263,7 @@ TENUES À COMPOSER (clé : période, puis météo jour par jour)
 ${slotText}
 ${fixedText ? `\nTENUES DÉJÀ CHOISIES CETTE SEMAINE (ne pas répéter leurs hauts)\n${fixedText}\n` : ''}
 ${weekNote ? `\nREMARQUES POUR CETTE SEMAINE\n${weekNote}\n` : ''}${instruction && current?.length ? `\nTENUE ACTUELLE À MODIFIER\n${current.map(c => `${c.key} : ${c.itemIds.map(id => byId[id] ? `${id} (${byId[id].nom})` : id).join(', ')}`).join('\n')}\n\nDEMANDE DE L'UTILISATEUR (PRIORITAIRE)\n« ${instruction} »\nApplique exactement cette demande. Garde toutes les pièces de la tenue actuelle qu'elle ne remet pas en cause ; ne change que ce qui est nécessaire, en restant cohérent (couleurs, météo, formalité). Si une pièce est dite « déjà portée » ou à éviter, ne la remets pas. Dans l'explication, dis en une phrase ce que tu as changé et pourquoi.\n` : ''}
-HISTORIQUE RÉCENT (période : pièces)
+${rejectedText ? `PROPOSITIONS DÉJÀ REFUSÉES CETTE SEMAINE (ne pas les reproposer)\n${rejectedText}\n\n` : ''}HISTORIQUE RÉCENT (période : pièces)
 ${hist}
 
 RÈGLES
@@ -314,7 +317,7 @@ export function validateOutfits(list, keys, byId, available, days = {}, avoid = 
     const accCats = ids.filter(id => byId[id] && groupOf(byId[id].categorie) === 'accessoire').map(id => byId[id].categorie);
     if (new Set(accCats).size !== accCats.length) problems.push(`${key} : deux accessoires du même type`);
     const repeated = ids.filter(id => avoid.includes(id));
-    if (repeated.length) problems.push(`${key} : ${repeated.map(id => `${id} (${byId[id]?.nom || id})`).join(', ')} déjà proposé la semaine dernière, choisis un autre haut ou une autre maille`);
+    if (repeated.length) problems.push(`${key} : ${repeated.map(id => `${id} (${byId[id]?.nom || id})`).join(', ')} déjà proposé (semaine dernière ou tenue refusée), choisis un autre haut ou une autre maille`);
   }
   // Les tenues de semaine ne doivent pas avoir le même haut.
   const weekTops = list.filter(t => t.cle !== 'WE').map(t => (t.itemIds || []).filter(id => byId[id] && groupOf(byId[id].categorie) === 'haut'));
